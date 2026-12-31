@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Kaatru Veenai</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#14110f;color:#f6efe4;font-family:system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh}
+header{padding:calc(8px + env(safe-area-inset-top)) 12px 6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+h1{font-size:18px;margin:0;color:#f2a33a}
+#helpbox button{padding:0 16px}
+#info{font-size:13px;text-align:right}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+button,select{font:inherit;font-size:14px;min-height:44px;border:0;border-radius:10px;background:#332b23;color:#f6efe4}
+button.on{background:#f2a33a;color:#14110f}
+#rec.on{background:#e0453a;color:#fff}
+#panel,#takes,#helpbox{position:absolute;left:8px;right:8px;bottom:8px;max-height:85%;overflow:auto;background:#241e19f2;border-radius:14px;padding:12px;z-index:2}
+[hidden]{display:none!important}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+label select,label input{width:58%}
+.take{margin:10px 0}.take audio{width:100%}
+.take a,.take button{display:inline-block;margin-right:6px;padding:10px 14px;border-radius:10px;background:#f2a33a;color:#14110f;text-decoration:none;font-size:14px;min-height:0}
+p{font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+<header><h1>காற்று வீணை</h1><div id="info">String-ஐ விரலால் மீட்டுங்கள்</div></header>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="panel" hidden>
+    <label>Practice<select id="lesson"></select></label>
+    <label>Practice speed<select id="guide"><option value="0">என் வேகத்தில்</option><option value="1">Beat-க்கு ஏற்ப</option></select></label>
+    <label>ஸ்ருதி (Key)<select id="key"></select></label>
+    <label>Scale<select id="scale"></select></label>
+    <label>Sound<select id="tone"><option value="string">Veenai string</option><option value="flute">Flute</option><option value="bell">Bell</option></select></label>
+    <label>Beat<select id="beat"><option value="off">Off</option><option value="click">Metronome</option><option value="adi">Adi talam (8)</option><option value="rock">Rock</option></select></label>
+    <label>BPM <span id="bpmv">80</span><input id="bpm" type="range" min="40" max="180" value="80"></label>
+    <label>Layout<span><button id="save">Save</button> <button id="load">Load</button></span></label>
+    <label>Volume<input id="vol" type="range" min="0" max="100" value="70"></label>
+    <label>Echo<input id="echo" type="range" min="0" max="60" value="20"></label>
+    <p>Camera: கட்டைவிரல் + ஆள்காட்டி விரலை pinch செய்தால் புள்ளி. இரண்டு புள்ளி = ஒரு string. விரலை string மீது அசைத்தால் ஒலிக்கும். Touch-லும் இதே போல.</p>
+  </div>
+  <div id="helpbox" hidden>
+    <b>Camera open ஆக</b><p id="why"></p>
+    <p>1. இந்த page <b>https://</b> link-ஆக Chrome (iPhone: Safari)-ல் திறக்க வேண்டும். File preview, WhatsApp உள் browser-ல் வேலை செய்யாது.<br>
+    2. Address bar-ல் உள்ள icon → Permissions → Camera → Allow → Reload.<br>
+    3. Android: Settings → Apps → Chrome → Permissions → Camera → Allow.<br>
+    4. iPhone: Settings → Apps → Safari → Camera → Allow.</p>
+    <button id="retry">மீண்டும் try</button> <button id="close">மூடு</button>
+  </div>
+  <div id="takes" hidden><b>என் Recordings</b><p>Page-ஐ மூடினால் போய்விடும். Save செய்து கொள்ளுங்கள்.</p><div id="list"></div></div>
+</div>
+<nav>
+  <button id="cam">📷 Camera</button>
+  <button id="flip">🔄 Flip</button>
+  <button id="ir">IR view</button>
+  <button id="skel" class="on">🖐 Points</button>
+  <button id="draw">✏️ String</button>
+  <button id="undo">↶ Undo</button>
+  <button id="loop">🔁 Loop</button>
+  <button id="rec">⏺ Record</button>
+  <button id="takesBtn">🎵 Takes</button>
+  <button id="reset">↺ Reset</button>
+  <button id="set">⚙️ Settings</button>
+  <button id="help">❓ Help</button>
+</nav>
+<video id="v" playsinline muted hidden></video>
+<script>
+const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+const $=id=>document.getElementById(id);
+const c=$('c'),g=c.getContext('2d'),v=$('v'),info=$('info');
+const SCALES={'Sankarabharanam (Major)':[0,2,4,5,7,9,11],'Mohanam (Pentatonic)':[0,2,4,7,9],'Hindolam':[0,3,5,8,10],'Mayamalavagowla':[0,1,4,5,7,8,11],'Blues':[0,3,5,6,7,10]};
+const SWARA=['ஸ','ரி','க','ம','ப','த','நி','ஸ்'];
+// numbers = string index (0 = low Sa)
+const LESSONS={
+  'Free play':null,
+  'சரளி வரிசை 1':[0,1,2,3,4,5,6,7,7,6,5,4,3,2,1,0],
+  'சரளி வரிசை 2':[0,1,0,1,0,1,2,3,0,1,2,3,4,5,6,7,7,6,7,6,7,6,5,4,7,6,5,4,3,2,1,0],
+  'ஜண்டை வரிசை':[0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,7,7,6,6,5,5,4,4,3,3,2,2,1,1,0,0],
+  'Twinkle Twinkle':[0,0,4,4,5,5,4,3,3,2,2,1,1,0]
+};
+for(const k in LESSONS)$('lesson').add(new Option(k));
+for(const k in SCALES)$('scale').add(new Option(k));
+['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].forEach((n,i)=>$('key').add(new Option(n,i)));
+
+let W,H,strings=[],drawMode=false,ir=false,pending=null;
+let step=0,hits=0,miss=0,fingers={},hands={},tips=[];
+
+// ---------- strings ----------
+function preset(){
+  pending=null;
+  strings=SWARA.map((_,i)=>{const x=W*(i+0.5)/8;return {a:{x,y:H*(0.08+i*0.025)},b:{x,y:H*0.92},n:i,hit:0}});
+}
+function resize(){
+  const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
+  W=r.width;H=r.height;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);preset();
+}
+addEventListener('resize',resize);
+
+// ---------- audio ----------
+let A,master,wet,recOut,noise,cache={};
+function audioOn(){
+  if(!A){
+    A=new (window.AudioContext||window.webkitAudioContext)();
+    master=A.createGain();master.gain.value=$('vol').value/100;
+    const delay=A.createDelay(),fb=A.createGain();delay.delayTime.value=0.23;fb.gain.value=0.3;
+    wet=A.createGain();wet.gain.value=$('echo').value/100;
+    const out=A.createGain();
+    master.connect(out);master.connect(delay);delay.connect(fb).connect(delay);delay.connect(wet).connect(out);
+    out.connect(A.destination);
+    if(A.createMediaStreamDestination){recOut=A.createMediaStreamDestination();out.connect(recOut)}
+    noise=A.createBuffer(1,A.sampleRate,A.sampleRate);
+    noise.getChannelData(0).forEach((_,i,d)=>d[i]=Math.random()*2-1);
+  }
+  if(A.state!=='running')A.resume();
+}
+function env(node,peak,dur,t){
+  const e=A.createGain();
+  e.gain.setValueAtTime(0.0001,t);e.gain.exponentialRampToValueAtTime(peak,t+0.01);
+  e.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  node.connect(e).connect(master);node.start(t);node.stop(t+dur+0.05);
+}
+function osc(type,f){const o=A.createOscillator();o.type=type;o.frequency.value=f;return o}
+function play(f){
+  const t=A.currentTime,tone=$('tone').value;
+  if(tone==='flute'){env(osc('sine',f),0.4,0.9,t);env(osc('triangle',f*2),0.06,0.6,t)}
+  else if(tone==='bell'){env(osc('sine',f),0.35,1.8,t);env(osc('sine',f*2.76),0.12,0.8,t)}
+  else{
+    if(!cache[f]){ // Karplus-Strong plucked string
+      const sr=A.sampleRate,n=Math.round(sr/f),len=sr*2,buf=A.createBuffer(1,len,sr),d=buf.getChannelData(0);
+      for(let i=0;i<len;i++)d[i]=i<n?Math.random()*2-1:(d[i-n]+d[i-n+1])*0.498;
+      cache[f]=buf;
+    }
+    const s=A.createBufferSource(),gn=A.createGain();s.buffer=cache[f];gn.gain.value=0.5;
+    s.connect(gn).connect(master);s.start();return s;
+  }
+}
+function freq(n){
+  const s=SCALES[$('scale').value],semi=s[n%s.length]+12*Math.floor(n/s.length);
+  // top string is always the upper Sa
+  return 261.63*Math.pow(2,((n===7?12:semi)+Number($('key').value))/12);
+}
+function drum(kind,t){
+  if(kind==='kick'){const o=osc('sine',120);o.frequency.exponentialRampToValueAtTime(45,t+0.12);env(o,0.7,0.18,t);return}
+  if(kind==='tick'){env(osc('square',1500),0.12,0.04,t);return}
+  const s=A.createBufferSource(),hp=A.createBiquadFilter();s.buffer=noise;hp.type='highpass';
+  hp.frequency.value=kind==='hat'?7000:1500;s.connect(hp);
+  const e=A.createGain();e.gain.setValueAtTime(kind==='hat'?0.15:0.4,t);
+  e.gain.exponentialRampToValueAtTime(0.001,t+(kind==='hat'?0.05:0.15));
+  hp.connect(e).connect(master);s.start(t);s.stop(t+0.2);
+}
+
+// ---------- beat clock ----------
+let next=0,beatNo=0,guideStep=-1;
+setInterval(()=>{
+  if(!A)return;
+  const mode=$('beat').value,lesson=LESSONS[$('lesson').value],guided=lesson&&$('guide').value==='1';
+  if(mode==='off'&&!guided){next=0;return}
+  if(next<A.currentTime)next=A.currentTime+0.05;
+  while(next<A.currentTime+0.1){
+    const i=beatNo%8,half=30/$('bpm').value;
+    if(mode==='click')drum('tick',next);
+    if(mode==='adi'){drum([0,4,6].includes(i)?'kick':'tick',next)}
+    if(mode==='rock'){drum('hat',next);drum('hat',next+half);if(i%4===0)drum('kick',next);if(i%4===2)drum('snare',next)}
+    if(guided){guideStep=(guideStep+1)%lesson.length;step=guideStep}
+    next+=2*half;beatNo++;
+  }
+},25);
+
+// ---------- practice ----------
+function status(){
+  const l=LESSONS[$('lesson').value];
+  if(!l){info.textContent='Free play';return}
+  const total=hits+miss;
+  info.textContent=`அடுத்தது: ${SWARA[l[step]]} · ${step+1}/${l.length} · ${total?Math.round(hits/total*100):100}%`;
+}
+function restart(){step=0;hits=miss=0;guideStep=-1;status()}
+function pluck(s){
+  const now=performance.now();
+  if(now-s.hit<180)return;
+  audioOn();s.hit=now;s.f=freq(s.n);s.src=play(s.f);
+  if(navigator.vibrate&&navigator.userActivation&&navigator.userActivation.hasBeenActive)navigator.vibrate(12);
+  if(loopState===1)events.push({t:A.currentTime-loopStart,n:s.n,id:s});
+  const l=LESSONS[$('lesson').value];
+  if(!l)return;
+  if(s.n===l[step]){hits++;if($('guide').value==='0')step=(step+1)%l.length}else miss++;
+  status();
+}
+
+// ---------- strum / draw ----------
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function crosses(p,q,a,b){
+  const side=(u,w,r)=>(w.x-u.x)*(r.y-u.y)-(w.y-u.y)*(r.x-u.x);
+  return side(a,b,p)*side(a,b,q)<=0&&side(p,q,a)*side(p,q,b)<=0;
+}
+const strum=(p,q)=>{if(p.x!==q.x||p.y!==q.y)strings.forEach(s=>{if(crosses(p,q,s.a,s.b))pluck(s)})};
+function addPoint(p){
+  if(!pending){pending={x:p.x,y:p.y};return}
+  if(dist(p,pending)>30){
+    const n=Math.max(0,Math.min(7,Math.floor((1-(p.y+pending.y)/2/H)*8)));
+    strings.push({a:pending,b:{x:p.x,y:p.y},n,hit:0});
+  }
+  pending=null;
+}
+const pos=e=>{const r=c.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
+c.onpointerdown=e=>{
+  audioOn();c.setPointerCapture(e.pointerId);
+  const p=pos(e);fingers[e.pointerId]=p;
+  if(drawMode){const h=grab(p);if(h)fingers[e.pointerId].held=h;else{if(!pending)remember();addPoint(p)}return}
+  // tap near a string plays it
+  strum({x:p.x-14,y:p.y},{x:p.x+14,y:p.y});
+};
+c.onpointermove=e=>{const q=pos(e),p=fingers[e.pointerId];if(p){if(p.held){move(p.held,q);q.held=p.held}else if(!drawMode)strum(p,q);fingers[e.pointerId]=q}};
+c.onpointerup=c.onpointercancel=e=>{const f=fingers[e.pointerId];if(f&&f.held)drop(f.held);delete fingers[e.pointerId]};
+
+// ---------- edit strings ----------
+let history=[];
+const snap=()=>strings.map(s=>({a:{...s.a},b:{...s.b},n:s.n,hit:0}));
+const remember=()=>{history.push(snap());if(history.length>20)history.shift()};
+const noteAt=s=>Math.max(0,Math.min(7,Math.floor((1-(s.a.y+s.b.y)/2/H)*8)));
+const inBin=p=>p.x<60&&p.y<60;
+function grab(p){
+  for(const s of strings)for(const k of ['a','b'])if(dist(s[k],p)<35){remember();return {s,k,y:p.y}}
+  return null;
+}
+function move(h,p){
+  h.s[h.k]={x:p.x,y:p.y};
+  if(h.s.src&&performance.now()-h.s.hit<1500)h.s.src.playbackRate.value=Math.pow(2,(h.y-p.y)/H/2); // bend
+}
+function drop(h){
+  if(inBin(h.s[h.k]))strings=strings.filter(x=>x!==h.s);else h.s.n=noteAt(h.s);
+}
+
+// ---------- loop ----------
+let loopState=0,loopStart=0,events=[],loopTimer;
+function loopOff(){loopState=0;events=[];clearInterval(loopTimer);$('loop').classList.remove('on');$('loop').textContent='🔁 Loop'}
+$('loop').onclick=()=>{
+  audioOn();
+  if(loopState===0){loopState=1;events=[];loopStart=A.currentTime;$('loop').classList.add('on');$('loop').textContent='⏺ Loop rec';return}
+  if(loopState===2||!events.length){loopOff();return}
+  loopState=2;$('loop').textContent='⏹ Loop off';
+  const len=Math.max(1,A.currentTime-loopStart);
+  const run=()=>events.forEach(e=>setTimeout(()=>{if(loopState===2){e.id.hit=performance.now();e.id.src=play(freq(e.n))}},e.t*1000));
+  run();loopTimer=setInterval(run,len*1000);
+};
+
+// ---------- camera help ----------
+function showHelp(msg){
+  const app=/FBAN|FBAV|Instagram|WhatsApp|; wv\)/.test(navigator.userAgent);
+  $('why').textContent=msg||(!isSecureContext||location.protocol==='file:'||location.protocol==='content:'?'இப்போது file-ஆக திறந்திருக்கிறது. https link-ல் host செய்யுங்கள்.':app?'App உள் browser-ல் இருக்கிறீர்கள். Chrome-ல் open பண்ணுங்கள்.':'Camera permission-ஐ சரிபார்க்கவும்.');
+  $('helpbox').hidden=false;$('panel').hidden=true;$('takes').hidden=true;
+}
+$('help').onclick=()=>$('helpbox').hidden?showHelp():($('helpbox').hidden=true);
+$('close').onclick=()=>$('helpbox').hidden=true;
+$('retry').onclick=()=>{$('helpbox').hidden=true;audioOn();stopCamera();startCamera()};
+
+// ---------- camera ----------
+const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+let skeleton=true,skel=[];
+let tracker,stream,facing='user',camOn=false,running=false;
+function toScreen(l){
+  const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+  return {x:(W-w)/2+(facing==='user'?1-l.x:l.x)*w,y:(H-h)/2+l.y*h};
+}
+function onResults(r){
+  if(!camOn)return;
+  const seen={};tips=[];skel=[];
+  const free=!LESSONS[$('lesson').value];
+  (r.multiHandLandmarks||[]).forEach((lm,i)=>{
+    const id=r.multiHandedness[i].label,P=lm.map(toScreen),st=hands[id]||{pinch:false,held:null,prev:{}};
+    const ratio=dist(P[4],P[8])/dist(P[0],P[9]);
+    const mid={x:(P[4].x+P[8].x)/2,y:(P[4].y+P[8].y)/2};
+    skel.push(P);
+    if(free&&!st.pinch&&ratio<0.3){
+      st.pinch=true;st.held=grab(mid);
+      if(!st.held){if(!pending)remember();addPoint(mid)}
+    }else if(st.pinch&&ratio>0.5){
+      st.pinch=false;if(st.held)drop(st.held);st.held=null;
+    }
+    if(st.pinch){if(st.held)move(st.held,mid);tips.push(mid);st.prev={}}
+    else for(const k of [8,12,16]){if(st.prev[k])strum(st.prev[k],P[k]);st.prev[k]=P[k];tips.push(P[k])}
+    seen[id]=st;
+  });
+  for(const id in hands)if(!seen[id]&&hands[id].held)drop(hands[id].held);
+  hands=seen;
+}
+const loadScript=src=>new Promise((ok,no)=>{
+  const s=document.createElement('script');s.src=src;s.onload=ok;
+  s.onerror=()=>{s.remove();no(new Error('Internet check பண்ணுங்க'))};document.head.appendChild(s);
+});
+function stopCamera(){camOn=false;tips=[];skel=[];hands={};stream&&stream.getTracks().forEach(t=>t.stop());$('cam').classList.remove('on')}
+async function startCamera(){
+  info.textContent='Camera loading...';
+  try{
+    if(!navigator.mediaDevices)throw new Error('HTTPS link-ல open பண்ணுங்க');
+    try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:640,height:480}})}
+    catch(e){if(e.name!=='OverconstrainedError')throw e;stream=await navigator.mediaDevices.getUserMedia({video:true})}
+    v.srcObject=stream;await v.play();
+    if(!tracker){
+      if(!window.Hands)await loadScript(CDN+'hands.js');
+      const h=new Hands({locateFile:f=>CDN+f});
+      h.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:0.6,minTrackingConfidence:0.5});
+      h.onResults(onResults);await h.initialize();tracker=h;
+    }
+    camOn=true;$('cam').classList.add('on');$('helpbox').hidden=true;status();
+    if(!LESSONS[$('lesson').value]&&!drawMode){remember();strings=[];pending=null;info.textContent='Pinch = புள்ளி. 2 புள்ளி = string. விரல் அசைத்து மீட்டு'}
+    if(!running){
+      running=true;
+      (async function loop(){
+        if(camOn&&v.readyState>=2){try{await tracker.send({image:v})}catch(e){}}
+        requestAnimationFrame(loop);
+      })();
+    }
+  }catch(e){
+    stopCamera();info.textContent='Camera open ஆகவில்லை';
+    showHelp(e.name==='NotAllowedError'?(location.protocol==='https:'?'Permission denied: கீழே உள்ளபடி Allow செய்யுங்கள்.':'Permission denied: இந்த file/preview-ல் camera கிடைக்காது. https link-ல் திறக்கவும்.'):e.name==='NotReadableError'?'வேறு app camera-வை பயன்படுத்துகிறது. அதை மூடுங்கள்.':e.message);
+  }
+}
+
+// ---------- recording ----------
+let mr,takeNo=0;
+$('rec').onclick=()=>{
+  audioOn();
+  if(mr&&mr.state==='recording'){mr.stop();return}
+  if(!window.MediaRecorder||!recOut){info.textContent='இந்த browser-ல recording இல்லை';return}
+  const chunks=[];
+  mr=new MediaRecorder(recOut.stream);
+  mr.ondataavailable=e=>chunks.push(e.data);
+  mr.onstop=()=>{
+    const type=mr.mimeType||'audio/webm',ext=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';
+    const blob=new Blob(chunks,{type}),url=URL.createObjectURL(blob),name=`kaatru-veenai-${++takeNo}.${ext}`;
+    const div=document.createElement('div');div.className='take';
+    div.innerHTML=`<div>Take ${takeNo}</div><audio controls src="${url}"></audio><a href="${url}" download="${name}">Save</a>`;
+    const file=new File([blob],name,{type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      const b=document.createElement('button');b.textContent='Share';
+      b.onclick=()=>navigator.share({files:[file]}).catch(()=>{});div.appendChild(b);
+    }
+    $('list').prepend(div);$('rec').classList.remove('on');$('rec').textContent='⏺ Record';
+    $('takes').hidden=false;$('panel').hidden=true;
+  };
+  mr.start();$('rec').classList.add('on');$('rec').textContent='⏹ Stop';
+};
+
+// ---------- buttons ----------
+$('cam').onclick=()=>{audioOn();camOn?stopCamera():startCamera()};
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';if(camOn){stopCamera();startCamera()}};
+$('ir').onclick=()=>{ir=!ir;$('ir').classList.toggle('on',ir);if(ir&&!camOn)info.textContent='IR view-க்கு Camera on பண்ணுங்க'};
+$('draw').onclick=()=>{
+  drawMode=!drawMode;$('draw').classList.toggle('on',drawMode);pending=null;
+  if(drawMode){remember();strings=[];info.textContent='இரண்டு புள்ளி வைத்தால் ஒரு string'}else{preset();status()}
+};
+$('reset').onclick=()=>{remember();loopOff();if(drawMode||(camOn&&!LESSONS[$('lesson').value])){strings=[];pending=null}else preset();restart()};
+$('undo').onclick=()=>{if(pending){pending=null;return}if(history.length)strings=history.pop()};
+$('skel').onclick=()=>{skeleton=!skeleton;$('skel').classList.toggle('on',skeleton)};
+$('save').onclick=()=>{try{localStorage.setItem('kv-layout',JSON.stringify(strings.map(s=>({a:[s.a.x/W,s.a.y/H],b:[s.b.x/W,s.b.y/H],n:s.n}))));info.textContent='Layout saved'}catch(e){info.textContent='Save ஆகவில்லை'}};
+$('load').onclick=()=>{try{const d=JSON.parse(localStorage.getItem('kv-layout'));if(!d)throw 0;remember();strings=d.map(s=>({a:{x:s.a[0]*W,y:s.a[1]*H},b:{x:s.b[0]*W,y:s.b[1]*H},n:s.n,hit:0}))}catch(e){info.textContent='Saved layout இல்லை'}};
+$('set').onclick=()=>{audioOn();$('helpbox').hidden=true;$('panel').hidden=!$('panel').hidden;$('takes').hidden=true};
+$('takesBtn').onclick=()=>{$('takes').hidden=!$('takes').hidden;$('panel').hidden=true};
+$('lesson').onchange=()=>{if(LESSONS[$('lesson').value]){$('scale').selectedIndex=0;if(drawMode)$('draw').click();else preset()}restart()};
+$('guide').onchange=restart;
+$('bpm').oninput=()=>$('bpmv').textContent=$('bpm').value;
+$('vol').oninput=()=>master&&(master.gain.value=$('vol').value/100);
+$('echo').oninput=()=>wet&&(wet.gain.value=$('echo').value/100);
+
+// ---------- drawing ----------
+const small=document.createElement('canvas'),sg=small.getContext('2d',{willReadFrequently:true});
+const STOPS=[[0,0,20],[60,0,140],[200,0,110],[255,120,0],[255,230,40],[255,255,255]];
+const LUT=Array.from({length:256},(_,i)=>{const x=i/255*5,k=Math.min(4,Math.floor(x)),f=x-k;return STOPS[k].map((n,j)=>n+(STOPS[k+1][j]-n)*f)});
+function irFrame(){ // colours from brightness, NOT real temperature
+  small.width=240;small.height=Math.round(240*v.videoHeight/v.videoWidth);
+  sg.drawImage(v,0,0,small.width,small.height);
+  const img=sg.getImageData(0,0,small.width,small.height),d=img.data;
+  for(let i=0;i<d.length;i+=4){const k=LUT[Math.round(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11)];d[i]=k[0];d[i+1]=k[1];d[i+2]=k[2]}
+  sg.putImageData(img,0,0);return small;
+}
+function dot(p,r,col){g.beginPath();g.arc(p.x,p.y,r,0,7);g.fillStyle=col;g.fill()}
+function draw(){
+  g.clearRect(0,0,W,H);
+  if(camOn&&v.videoWidth){
+    const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+    g.save();if(facing==='user'){g.translate(W,0);g.scale(-1,1)}
+    g.globalAlpha=ir?1:0.55;g.drawImage(ir?irFrame():v,(W-w)/2,(H-h)/2,w,h);g.restore();
+  }
+  const l=LESSONS[$('lesson').value],now=performance.now();
+  g.textAlign='center';g.font='bold 18px system-ui';
+  for(const s of strings){
+    const age=now-s.hit,shake=age<600?Math.sin(age/12)*18*(1-age/600):0,target=l&&l[step]===s.n;
+    if(target){g.beginPath();g.moveTo(s.a.x,s.a.y);g.lineTo(s.b.x,s.b.y);g.strokeStyle='#7fe0d066';g.lineWidth=22;g.stroke()}
+    g.beginPath();g.moveTo(s.a.x,s.a.y);
+    g.quadraticCurveTo((s.a.x+s.b.x)/2+shake,(s.a.y+s.b.y)/2,s.b.x,s.b.y);
+    g.strokeStyle=age<600?'#fff':target?'#7fe0d0':'#f2a33a';g.lineWidth=4;g.stroke();
+    dot(s.a,7,'#f2a33a');dot(s.b,7,'#f2a33a');
+    g.fillStyle='#fff';g.fillText(SWARA[s.n],s.a.x,Math.max(18,s.a.y-14));
+  }
+  if(camOn){g.font='28px system-ui';g.fillStyle='#fff';g.fillText('✕',28,40)}
+  if(skeleton)for(const P of skel){
+    g.strokeStyle='#7fe0d0';g.lineWidth=2;
+    for(const [i,j] of BONES){g.beginPath();g.moveTo(P[i].x,P[i].y);g.lineTo(P[j].x,P[j].y);g.stroke()}
+    P.forEach(p=>dot(p,4,'#fff'));
+  }
+  if(pending)dot(pending,10,'#fff');
+  tips.forEach(p=>dot(p,9,'#7fe0d0'));
+  requestAnimationFrame(draw);
+}
+resize();status();draw();
+</script>
+</body>
+</html>
